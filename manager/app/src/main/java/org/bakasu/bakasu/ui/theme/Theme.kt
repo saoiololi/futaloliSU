@@ -151,7 +151,6 @@ class ThemeConfig(
         }
     var isUseBackgroundSeedColor by mutableStateOf(false)
     var bottomBarStyle by mutableStateOf(BottomBarStyle.FLOATING)
-    var amoledBackground by mutableStateOf(false)
 
     fun resetBackgroundState() {
         backgroundImageLoaded = false
@@ -171,7 +170,6 @@ class ThemeConfig(
         isEnableBlur = false
         isEnableBlurExp = false
         bottomBarStyle = BottomBarStyle.FLOATING
-        amoledBackground = false
     }
 }
 
@@ -235,11 +233,6 @@ class BackgroundManager(
     fun saveEnableBlurExp(enable: Boolean) {
         config.isEnableBlurExp = enable
         settings.putBoolean("enable_blur_exp", enable)
-    }
-
-    fun saveAmoledBackground(enable: Boolean) {
-        config.amoledBackground = enable
-        settings.putBoolean("amoled_background", enable)
     }
 
     fun saveBottomBarStyle(style: BottomBarStyle) {
@@ -309,7 +302,6 @@ class BackgroundManager(
         config.isEnableBlurExp = prefs.getBoolean("enable_blur_exp", false)
         config.isUseBackgroundSeedColor = prefs.getBoolean("use_background_seed_color", false)
         config.isHighContrastMode = prefs.getBoolean("high_contrast_mode", false)
-        config.amoledBackground = prefs.getBoolean("amoled_background", false)
     }
 
     private fun saveBackgroundUri(uri: Uri?) {
@@ -383,7 +375,7 @@ fun KernelSUTheme(
         resolvedDynamicColor,
         themeConfig,
         backgroundRenderState,
-    ).withAmoledBackground(themeConfig.amoledBackground && resolvedDarkTheme)
+    )
 
     SystemBarController(resolvedDarkTheme)
 
@@ -2110,21 +2102,6 @@ private fun createColorScheme(
         isDark = darkTheme,
         style = themeConfig.dynamicPaletteStyle,
         specVersion = themeConfig.dynamicColorSpec,
-    )
-}
-
-private fun ColorScheme.withAmoledBackground(amoled: Boolean): ColorScheme = if (!amoled) {
-    this
-} else {
-    copy(
-        background = Color.Black,
-        surface = Color.Black,
-        surfaceDim = Color.Black,
-        surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = Color.Black,
-        surfaceContainer = Color.Black,
-        surfaceContainerHigh = Color.Black,
-        surfaceContainerHighest = Color.Black,
     )
 }
 
