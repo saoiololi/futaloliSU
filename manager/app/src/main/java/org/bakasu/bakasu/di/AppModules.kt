@@ -55,8 +55,6 @@ import org.bakasu.bakasu.data.system.HomeRuntimeRepository
 import org.bakasu.bakasu.data.system.HomeStateRepository
 import org.bakasu.bakasu.data.text.HanziToPinyin
 import org.bakasu.bakasu.data.theme.MonetCompatColorSource
-import org.bakasu.bakasu.data.theme.ThemePackageRepository
-import org.bakasu.bakasu.data.theme.ThemePackageStorage
 import org.bakasu.bakasu.data.theme.ThemeRepository
 import org.bakasu.bakasu.data.update.ManagerUpdateRepository
 import org.bakasu.bakasu.data.webui.WebUiRepository
@@ -177,7 +175,6 @@ import org.bakasu.bakasu.ui.component.ZipFileDetector
 import org.bakasu.bakasu.ui.theme.BackgroundManager
 import org.bakasu.bakasu.ui.theme.CardConfig
 import org.bakasu.bakasu.ui.theme.ThemeConfig
-import org.bakasu.bakasu.ui.theme.ThemePackageApplier
 import org.bakasu.bakasu.ui.util.Shortcut
 import org.bakasu.bakasu.ui.viewmodel.AppProfileViewModel
 import org.bakasu.bakasu.ui.viewmodel.DynamicManagerViewModel
@@ -313,18 +310,6 @@ val repositoryModule = module {
     singleOf(::CardConfig)
     singleOf(::BackgroundManager)
     singleOf(::ThemeUtils)
-    single { ThemePackageStorage(File(androidApplication().filesDir, "themes")) }
-    single { ThemePackageRepository(androidApplication(), get()) }
-    single {
-        ThemePackageApplier(
-            context = androidApplication(),
-            storage = get(),
-            themeConfig = get(),
-            cardConfig = get(),
-            backgroundManager = get(),
-            themeRepository = get(),
-        )
-    }
     singleOf(::LocaleHelper)
     singleOf(::LocaleRepository)
     singleOf(::SettingsPlatformRepository)
