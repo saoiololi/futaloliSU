@@ -179,8 +179,6 @@ class ThemeConfig(
         dynamicPaletteStyle = PaletteStyle.TonalSpot
         backgroundImageLoaded = false
         isThemeChanging = false
-        isEnableBlur = false
-        isEnableBlurExp = false
         bottomBarStyle = BottomBarStyle.FLOATING
     }
 }
