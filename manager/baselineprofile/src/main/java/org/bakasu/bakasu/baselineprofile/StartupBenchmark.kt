@@ -21,7 +21,7 @@ class StartupBenchmark(
 
     @Test
     fun startup() = benchmarkRule.measureRepeated(
-        packageName = "com.saoiololi.futalolisu",
+        packageName = BuildConfig.TARGET_PACKAGE,
         metrics = listOf(StartupTimingMetric()),
         compilationMode = compilationMode,
         startupMode = StartupMode.COLD,

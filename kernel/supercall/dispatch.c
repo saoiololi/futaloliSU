@@ -16,6 +16,7 @@
 
 #include <linux/vmalloc.h>
 #include <linux/thread_info.h>
+#include "ksu.h"
 #include "uapi/supercall.h"
 #include "supercall/internal.h"
 #include "arch.h"
@@ -23,6 +24,7 @@
 #include "policy/feature.h"
 #include "klog.h" // IWYU pragma: keep
 #include "runtime/ksud.h"
+#include "runtime/ksud_boot.h"
 #include "feature/kernel_umount.h"
 #include "compat/kernel_compat.h"
 #include "manager/manager_identity.h"
@@ -31,13 +33,15 @@
 #ifdef CONFIG_KSU_TRACEPOINT_HOOK
 #include "hook/tp_marker.h"
 #endif
+#if defined(CONFIG_KSU_MULTI_MANAGER_SUPPORT) && !defined(CONFIG_KSU_DISABLE_MANAGER)
 #include "feature/dynamic_manager.h"
+#endif
 #include "policy/app_profile.h"
+#include "policy/uid_policy.h"
 
 #ifdef CONFIG_ARM64
 #include "compat/apatch_conflict.h"
 #endif
-
 #include "sulog/event.h"
 #include "sulog/fd.h"
 #include "supercall/supercall.h"
@@ -64,9 +68,10 @@ static int do_get_info(void __user *arg)
 
 #ifdef MODULE
     cmd.flags |= KSU_GET_INFO_FLAG_LKM;
-    if (ksu_bundled) {
-        cmd.flags |= KSU_GET_INFO_FLAG_BUNDLED;
-    }
+//  Do NOT report bundled, we doesn't use this flag, and this flag would let other manager show LKM update notice
+//    if (ksu_bundled) {
+//        cmd.flags |= KSU_GET_INFO_FLAG_BUNDLED;
+//    }
 #endif
 #ifdef EXPECTED_PR_BUILD_SIZE
     cmd.flags |= KSU_GET_INFO_FLAG_PR_BUILD;
@@ -201,7 +206,7 @@ static int do_set_sepolicy(void __user *arg)
         return -EFAULT;
     }
 
-    return handle_sepolicy((void __user *)cmd.data, cmd.data_len);
+    return handle_sepolicy((void __user *)(uintptr_t)cmd.data, cmd.data_len);
 }
 
 static int do_check_safemode(void __user *arg)
@@ -216,6 +221,24 @@ static int do_check_safemode(void __user *arg)
 
     if (copy_to_user(arg, &cmd, sizeof(cmd))) {
         pr_err("check_safemode: copy_to_user failed\n");
+        return -EFAULT;
+    }
+
+    return 0;
+}
+
+static int do_check_fastbootd(void __user *arg)
+{
+    struct ksu_check_fastbootd_cmd cmd;
+
+    cmd.requested = ksu_is_fastbootd_requested();
+
+    if (cmd.requested) {
+        pr_warn("fastbootd rescue requested!\n");
+    }
+
+    if (copy_to_user(arg, &cmd, sizeof(cmd))) {
+        pr_err("check_fastbootd: copy_to_user failed\n");
         return -EFAULT;
     }
 
@@ -666,7 +689,7 @@ static int ksu_umount_list_getsize(struct ksu_manage_try_umount_cmd *cmd, bool l
     // debug
     pr_info("cmd_manage_try_umount: total_size: %zu\n", total_size);
 
-    if (copy_to_user((size_t __user *)cmd->arg, &total_size, sizeof(total_size)))
+    if (copy_to_user((size_t __user *)(uintptr_t)cmd->arg, &total_size, sizeof(total_size)))
         return -EFAULT;
 
     return 0;
@@ -678,7 +701,7 @@ static int ksu_umount_list_getlist(struct ksu_manage_try_umount_cmd *cmd, bool l
         return -EFAULT;
 
     struct mount_entry *entry;
-    char __user *user_buf = (char __user *)cmd->arg;
+    char __user *user_buf = (char __user *)(uintptr_t)cmd->arg;
     size_t len;
 
     down_read(&mount_list_lock);
@@ -732,7 +755,7 @@ static int manage_try_umount(void __user *arg)
     }
 
     case KSU_UMOUNT_ADD: {
-        long len = strncpy_from_user(buf, (const char __user *)cmd.arg, 256);
+        long len = strncpy_from_user(buf, (const char __user *)(uintptr_t)cmd.arg, 256);
         if (len <= 0)
             return -EFAULT;
 
@@ -779,7 +802,7 @@ static int manage_try_umount(void __user *arg)
 
     // this is just strcmp'd wipe anyway
     case KSU_UMOUNT_DEL: {
-        long len = strncpy_from_user(buf, (const char __user *)cmd.arg, sizeof(buf) - 1);
+        long len = strncpy_from_user(buf, (const char __user *)(uintptr_t)cmd.arg, sizeof(buf) - 1);
         if (len <= 0)
             return -EFAULT;
 
@@ -1018,7 +1041,7 @@ static int do_get_hook_type(void __user *arg)
 
 static int do_dynamic_manager(void __user *arg)
 {
-#ifdef CONFIG_KSU_DISABLE_MANAGER
+#if !defined(CONFIG_KSU_MULTI_MANAGER_SUPPORT) || defined(CONFIG_KSU_DISABLE_MANAGER)
     return -EOPNOTSUPP;
 #else
     struct ksu_dynamic_manager_cmd cmd;
@@ -1214,13 +1237,19 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
         .cmd = KSU_IOCTL_SET_SEPOLICY, 
         .name = "SET_SEPOLICY", 
         .handler = do_set_sepolicy, 
-        .perm_check = only_root 
+        .perm_check = require_load_policy_perm
     },
     { 
         .cmd = KSU_IOCTL_CHECK_SAFEMODE,
         .name = "CHECK_SAFEMODE",
         .handler = do_check_safemode,
         .perm_check = always_allow 
+    },
+    {
+        .cmd = KSU_IOCTL_CHECK_FASTBOOTD,
+        .name = "CHECK_FASTBOOTD",
+        .handler = do_check_fastbootd,
+        .perm_check = only_root
     },
     { 
         .cmd = KSU_IOCTL_GET_ALLOW_LIST,
@@ -1338,6 +1367,18 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
         .handler = do_lookup_symbols,
         .perm_check = only_root
     },
+    {
+        .cmd = KSU_IOCTL_GET_UID_POLICY_SNAPSHOT,
+        .name = "GET_UID_POLICY_SNAPSHOT",
+        .handler = ksu_uid_policy_get_snapshot,
+        .perm_check = manager_or_root
+    },
+    {
+        .cmd = KSU_IOCTL_GET_UID_POLICY_EVENT_FD,
+        .name = "GET_UID_POLICY_EVENT_FD",
+        .handler = ksu_uid_policy_get_event_fd,
+        .perm_check = manager_or_root
+    },
     // downstream begin
     { 
         .cmd = KSU_IOCTL_GET_FULL_VERSION,
@@ -1355,7 +1396,7 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
         .cmd = KSU_IOCTL_DYNAMIC_MANAGER,
         .name = "SET_DYNAMIC_MANAGER",
         .handler = do_dynamic_manager,
-        .perm_check = only_root 
+        .perm_check = manager_or_root
     },
     { 
         .cmd = KSU_IOCTL_GET_MANAGERS, 
@@ -1374,7 +1415,7 @@ static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
         .name = NULL, 
         .handler = NULL, 
         .perm_check = NULL 
-    } // Sentine
+    } // Sentinel
 };
 // clang-format on
 
